@@ -1,0 +1,339 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+/**
+ * ===========================
+ * ENUMS
+ * ===========================
+ */
+
+enum OrderStatus {
+  CREATED
+  PAID
+  PREPARING
+  READY
+  COMPLETED
+  CANCELLED
+}
+
+enum PaymentStatus {
+  INITIATED
+  SUCCESS
+  FAILED
+  REFUNDED
+}
+
+/**
+ * ===========================
+ * IDENTITY & ACCESS
+ * ===========================
+ */
+
+model User {
+  id           String   @id @default(uuid())
+  email        String   @unique
+  passwordHash String
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+
+  restaurants            RestaurantUser[]
+  orders                 Order[]
+  reservations           Reservation[]
+  notifications          Notification[]
+  notificationPreference NotificationPreference?
+}
+
+model Role {
+  id          String           @id @default(uuid())
+  name        String           @unique
+  permissions RolePermission[]
+  users       RestaurantUser[]
+}
+
+model Permission {
+  id  String @id @default(uuid())
+  key String @unique
+
+  roles RolePermission[]
+}
+
+model RolePermission {
+  roleId       String
+  permissionId String
+
+  role       Role       @relation(fields: [roleId], references: [id])
+  permission Permission @relation(fields: [permissionId], references: [id])
+
+  @@id([roleId, permissionId])
+}
+
+model RestaurantUser {
+  userId       String
+  restaurantId String
+  roleId       String
+
+  user       User       @relation(fields: [userId], references: [id])
+  restaurant Restaurant @relation(fields: [restaurantId], references: [id])
+  role       Role       @relation(fields: [roleId], references: [id])
+
+  @@id([userId, restaurantId])
+}
+
+/**
+ * ===========================
+ * RESTAURANT CORE
+ * ===========================
+ */
+
+model Restaurant {
+  id        String   @id @default(uuid())
+  name      String
+  slug      String   @unique
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  settings     RestaurantSettings?
+  users        RestaurantUser[]
+  categories   MenuCategory[]
+  menuItems    MenuItem[]
+  addons       MenuAddon[]
+  orders       Order[]
+  tables       RestaurantTable[]
+  reservations Reservation[]
+}
+
+model RestaurantSettings {
+  restaurantId String   @id
+  currency     String   @default("INR")
+  taxPercent   Decimal?
+  isOpen       Boolean  @default(true)
+
+  restaurant Restaurant @relation(fields: [restaurantId], references: [id])
+}
+
+model RestaurantTable {
+  id           String @id @default(uuid())
+  restaurantId String
+  tableNumber  String
+  capacity     Int
+
+  restaurant   Restaurant         @relation(fields: [restaurantId], references: [id])
+  reservations ReservationTable[]
+}
+
+/**
+ * ===========================
+ * MENU
+ * ===========================
+ */
+
+model MenuCategory {
+  id           String @id @default(uuid())
+  restaurantId String
+  name         String
+  sortOrder    Int?
+
+  restaurant Restaurant @relation(fields: [restaurantId], references: [id])
+  items      MenuItem[]
+
+  @@unique([restaurantId, sortOrder])
+}
+
+model MenuItem {
+  id           String  @id @default(uuid())
+  restaurantId String
+  categoryId   String
+  name         String
+  description  String?
+  isActive     Boolean @default(true)
+
+  restaurant Restaurant   @relation(fields: [restaurantId], references: [id])
+  category   MenuCategory @relation(fields: [categoryId], references: [id])
+
+  variants   MenuVariant[]
+  addons     MenuItemAddon[]
+  orderItems OrderItem[]
+}
+
+model MenuVariant {
+  id         String  @id @default(uuid())
+  menuItemId String
+  name       String?
+  price      Decimal
+
+  item       MenuItem    @relation(fields: [menuItemId], references: [id])
+  orderItems OrderItem[]
+}
+
+model MenuAddon {
+  id           String  @id @default(uuid())
+  restaurantId String
+  name         String
+  price        Decimal
+
+  restaurant Restaurant       @relation(fields: [restaurantId], references: [id])
+  items      MenuItemAddon[]
+  orderItems OrderItemAddon[]
+}
+
+model MenuItemAddon {
+  menuItemId String
+  addonId    String
+
+  item  MenuItem  @relation(fields: [menuItemId], references: [id])
+  addon MenuAddon @relation(fields: [addonId], references: [id])
+
+  @@id([menuItemId, addonId])
+}
+
+/**
+ * ===========================
+ * ORDERS
+ * ===========================
+ */
+
+model Order {
+  id           String      @id @default(uuid())
+  restaurantId String
+  userId       String
+  status       OrderStatus
+  totalAmount  Decimal
+
+  // 🕒 Timeline / ETA
+  preparationStartedAt DateTime?
+  estimatedReadyAt     DateTime?
+
+  createdAt DateTime @default(now())
+
+  restaurant Restaurant @relation(fields: [restaurantId], references: [id])
+  user       User       @relation(fields: [userId], references: [id])
+
+  items         OrderItem[]
+  history       OrderStatusHistory[]
+  payment       Payment?
+  notifications Notification[]
+}
+
+model OrderItem {
+  id         String  @id @default(uuid())
+  orderId    String
+  menuItemId String
+  variantId  String?
+  quantity   Int
+  price      Decimal
+
+  order    Order        @relation(fields: [orderId], references: [id])
+  menuItem MenuItem     @relation(fields: [menuItemId], references: [id])
+  variant  MenuVariant? @relation(fields: [variantId], references: [id])
+
+  addons OrderItemAddon[]
+}
+
+model OrderItemAddon {
+  orderItemId String
+  addonId     String
+
+  orderItem OrderItem @relation(fields: [orderItemId], references: [id])
+  addon     MenuAddon @relation(fields: [addonId], references: [id])
+
+  @@id([orderItemId, addonId])
+}
+
+model OrderStatusHistory {
+  id        String      @id @default(uuid())
+  orderId   String
+  status    OrderStatus
+  changedAt DateTime    @default(now())
+
+  order Order @relation(fields: [orderId], references: [id])
+}
+
+/**
+ * ===========================
+ * PAYMENTS
+ * ===========================
+ */
+
+model Payment {
+  id        String        @id @default(uuid())
+  orderId   String        @unique
+  provider  String
+  status    PaymentStatus
+  amount    Decimal
+  createdAt DateTime      @default(now())
+
+  order Order @relation(fields: [orderId], references: [id])
+}
+
+/**
+ * ===========================
+ * RESERVATIONS
+ * ===========================
+ */
+
+model Reservation {
+  id            String   @id @default(uuid())
+  restaurantId  String
+  userId        String
+  reservationAt DateTime
+  guestCount    Int
+
+  restaurant Restaurant @relation(fields: [restaurantId], references: [id])
+  user       User       @relation(fields: [userId], references: [id])
+
+  tables ReservationTable[]
+}
+
+model ReservationTable {
+  reservationId String
+  tableId       String
+
+  reservation Reservation     @relation(fields: [reservationId], references: [id])
+  table       RestaurantTable @relation(fields: [tableId], references: [id])
+
+  @@id([reservationId, tableId])
+}
+
+model Notification {
+  id        String           @id @default(uuid())
+  userId    String
+  orderId   String?
+  type      NotificationType
+  title     String
+  message   String
+  isRead    Boolean          @default(false)
+  createdAt DateTime         @default(now())
+
+  user  User   @relation(fields: [userId], references: [id])
+  order Order? @relation(fields: [orderId], references: [id])
+}
+
+enum NotificationType {
+  ORDER_PAID
+  ORDER_PREPARING
+  ORDER_READY
+  ORDER_CANCELLED
+  ORDER_COMPLETED
+  ETA_UPDATED
+}
+
+model NotificationPreference {
+  id     String @id @default(uuid())
+  userId String @unique
+
+  order     Boolean @default(true)
+  marketing Boolean @default(false)
+  system    Boolean @default(true)
+
+  muteUntil DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id])
+}
